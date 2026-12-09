@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { sql } from '@/lib/db';
+import { query } from '@/lib/db';
+import { ensureSchema } from '@/lib/schema';
 import {
   ensureLicenseSchema,
   getCompanyLicenseGuard,
@@ -18,6 +19,7 @@ function normalizeSlug(raw: string): string {
 // GET /api/license?companyId=xxx&refresh=1 -> เช็กสถานะ License และโควตาของบริษัท
 export async function GET(req: NextRequest) {
   try {
+    await ensureSchema();
     const { searchParams } = new URL(req.url);
     const companyId = searchParams.get('companyId');
     const refresh = searchParams.get('refresh') === '1';
@@ -37,7 +39,9 @@ export async function GET(req: NextRequest) {
 // POST /api/license -> รองรับทั้ง activate (บริษัทเดิม) และ onboard (เปิดบริษัทใหม่)
 export async function POST(req: NextRequest) {
   try {
+    await ensureSchema();
     await ensureLicenseSchema();
+
     const body = await req.json();
     const {
       mode = 'activate',
@@ -62,27 +66,32 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'ไม่พบรหัสบริษัท (companyId)' }, { status: 400 });
       }
 
-      const existing = await sql`SELECT id, name FROM companies WHERE id = ${companyId} LIMIT 1`;
-      if (existing.length === 0) {
+      const existing = await query<{ id: string; name: string }>(
+        `SELECT id, name FROM hr_companies WHERE id = $1 LIMIT 1`,
+        [companyId]
+      );
+      if (existing.rows.length === 0) {
         return NextResponse.json({ error: 'ไม่พบบริษัทนี้ในระบบ' }, { status: 404 });
       }
 
-      const remote = await verifyRemoteLicense(cleanKey, companyId, existing[0].name);
+      const remote = await verifyRemoteLicense(cleanKey, companyId, existing.rows[0].name);
       if (!remote.valid) {
         return NextResponse.json({ error: remote.message }, { status: 403 });
       }
 
-      await sql`
-        UPDATE companies SET
-          license_key = ${cleanKey},
-          license_status = 'ACTIVE',
-          license_plan = ${remote.plan},
-          license_expires_at = ${remote.expiresAt},
-          max_employees = ${remote.maxEmployees},
-          max_branches = ${remote.maxBranches},
-          license_verified_at = NOW()
-        WHERE id = ${companyId}
-      `;
+      await query(
+        `UPDATE hr_companies SET
+           license_key = $1,
+           license_status = 'ACTIVE',
+           license_plan = $2,
+           license_expires_at = $3,
+           max_employees = $4,
+           max_branches = $5,
+           license_verified_at = NOW(),
+           updated_at = NOW()
+         WHERE id = $6`,
+        [cleanKey, remote.plan, remote.expiresAt, remote.maxEmployees, remote.maxBranches, companyId]
+      );
 
       const status = await getCompanyLicenseGuard(companyId, false);
       return NextResponse.json({ success: true, license: status });
@@ -98,20 +107,22 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const usedKey = await sql`
-        SELECT id, name FROM companies WHERE UPPER(license_key) = ${cleanKey} LIMIT 1
-      `;
-      if (usedKey.length > 0) {
+      const usedKey = await query<{ id: string; name: string }>(
+        `SELECT id, name FROM hr_companies WHERE UPPER(license_key) = $1 LIMIT 1`,
+        [cleanKey]
+      );
+      if (usedKey.rows.length > 0) {
         return NextResponse.json(
-          { error: `License Key นี้ถูกเปิดใช้งานกับบริษัท "${usedKey[0].name}" ไปแล้ว` },
+          { error: `License Key นี้ถูกเปิดใช้งานกับบริษัท "${usedKey.rows[0].name}" ไปแล้ว` },
           { status: 409 }
         );
       }
 
-      const dupSlug = await sql`
-        SELECT id FROM companies WHERE LOWER(slug) = ${cleanSlug} LIMIT 1
-      `;
-      if (dupSlug.length > 0) {
+      const dupSlug = await query<{ id: string }>(
+        `SELECT id FROM hr_companies WHERE LOWER(slug) = $1 LIMIT 1`,
+        [cleanSlug]
+      );
+      if (dupSlug.rows.length > 0) {
         return NextResponse.json(
           { error: `รหัสลิงก์ /c/${cleanSlug} ถูกใช้งานแล้ว กรุณาตั้งชื่ออื่น` },
           { status: 409 }
@@ -124,35 +135,49 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: remote.message }, { status: 403 });
       }
 
-      await sql`
-        INSERT INTO companies (
-          id, name, slug, license_key, license_status, license_plan,
-          license_expires_at, max_employees, max_branches, license_verified_at
-        ) VALUES (
-          ${newCompanyId}, ${String(companyName).trim()}, ${cleanSlug}, ${cleanKey},
-          'ACTIVE', ${remote.plan}, ${remote.expiresAt},
-          ${remote.maxEmployees}, ${remote.maxBranches}, NOW()
-        )
-      `;
+      await query(
+        `INSERT INTO hr_companies (
+           id, name, slug, license_key, license_status, license_plan,
+           license_expires_at, max_employees, max_branches, license_verified_at
+         ) VALUES (
+           $1, $2, $3, $4, 'ACTIVE', $5, $6, $7, $8, NOW()
+         )`,
+        [
+          newCompanyId,
+          String(companyName).trim(),
+          cleanSlug,
+          cleanKey,
+          remote.plan,
+          remote.expiresAt,
+          remote.maxEmployees,
+          remote.maxBranches,
+        ]
+      );
 
       const defaultBranchId = `branch_${Date.now()}`;
-      await sql`
-        INSERT INTO branches (id, company_id, name)
-        VALUES (${defaultBranchId}, ${newCompanyId}, 'สำนักงานใหญ่')
-      `;
+      await query(
+        `INSERT INTO hr_branches (id, company_id, branch_code, branch_name, is_active)
+         VALUES ($1, $2, 'HQ', 'สำนักงานใหญ่', TRUE)`,
+        [defaultBranchId, newCompanyId]
+      );
 
       const adminEmpId = `emp_${Date.now()}`;
-      await sql`
-        INSERT INTO employees (
-          id, company_id, branch_id, employee_code, full_name,
-          username, password_hash, role, status
-        ) VALUES (
-          ${adminEmpId}, ${newCompanyId}, ${defaultBranchId}, 'ADMIN-001',
-          ${String(adminName || 'ผู้ดูแลระบบ').trim()},
-          ${String(adminUsername).trim()}, ${String(adminPassword)},
-          'ADMIN', 'ACTIVE'
-        )
-      `;
+      await query(
+        `INSERT INTO hr_employees (
+           id, company_id, branch_id, employee_code, full_name,
+           username, password, role, status
+         ) VALUES (
+           $1, $2, $3, 'ADMIN-001', $4, $5, $6, 'super_admin', 'ACTIVE'
+         )`,
+        [
+          adminEmpId,
+          newCompanyId,
+          defaultBranchId,
+          String(adminName || 'ผู้ดูแลระบบ').trim(),
+          String(adminUsername).trim(),
+          String(adminPassword),
+        ]
+      );
 
       return NextResponse.json({
         success: true,

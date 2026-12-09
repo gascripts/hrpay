@@ -1,4 +1,4 @@
-import { sql } from '@/lib/db';
+import { query } from '@/lib/db';
 
 export interface LicenseStatus {
   valid: boolean;
@@ -21,21 +21,21 @@ let schemaEnsured = false;
 
 export async function ensureLicenseSchema() {
   if (schemaEnsured) return;
-  await sql`
-    ALTER TABLE companies
-      ADD COLUMN IF NOT EXISTS slug text,
-      ADD COLUMN IF NOT EXISTS license_key text,
-      ADD COLUMN IF NOT EXISTS license_status text DEFAULT 'UNLICENSED',
-      ADD COLUMN IF NOT EXISTS license_plan text DEFAULT 'TRIAL',
-      ADD COLUMN IF NOT EXISTS license_expires_at timestamptz,
-      ADD COLUMN IF NOT EXISTS max_employees integer DEFAULT 20,
-      ADD COLUMN IF NOT EXISTS max_branches integer DEFAULT 1,
-      ADD COLUMN IF NOT EXISTS license_verified_at timestamptz
-  `;
-  await sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_companies_slug_unique
-    ON companies (LOWER(slug)) WHERE slug IS NOT NULL AND slug <> ''
-  `;
+  await query(`
+    ALTER TABLE hr_companies
+      ADD COLUMN IF NOT EXISTS slug TEXT,
+      ADD COLUMN IF NOT EXISTS license_key TEXT,
+      ADD COLUMN IF NOT EXISTS license_status TEXT DEFAULT 'UNLICENSED',
+      ADD COLUMN IF NOT EXISTS license_plan TEXT DEFAULT 'TRIAL',
+      ADD COLUMN IF NOT EXISTS license_expires_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS max_employees INTEGER DEFAULT 20,
+      ADD COLUMN IF NOT EXISTS max_branches INTEGER DEFAULT 1,
+      ADD COLUMN IF NOT EXISTS license_verified_at TIMESTAMPTZ
+  `);
+  await query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_hr_companies_slug_unique
+    ON hr_companies (LOWER(slug)) WHERE slug IS NOT NULL AND slug <> ''
+  `);
   schemaEnsured = true;
 }
 
@@ -79,13 +79,24 @@ export async function verifyRemoteLicense(licenseKey: string, deviceId: string, 
 export async function getCompanyLicenseGuard(companyId: string, forceRefresh = false): Promise<LicenseStatus> {
   await ensureLicenseSchema();
 
-  const rows = await sql`
-    SELECT id, name, license_key, license_status, license_plan,
-           license_expires_at, max_employees, max_branches, license_verified_at
-    FROM companies
-    WHERE id = ${companyId}
-    LIMIT 1
-  `;
+  const { rows } = await query<{
+    id: string;
+    name: string;
+    license_key: string | null;
+    license_status: string | null;
+    license_plan: string | null;
+    license_expires_at: string | null;
+    max_employees: number | null;
+    max_branches: number | null;
+    license_verified_at: string | null;
+  }>(
+    `SELECT id, name, license_key, license_status, license_plan,
+            license_expires_at, max_employees, max_branches, license_verified_at
+     FROM hr_companies
+     WHERE id = $1
+     LIMIT 1`,
+    [companyId]
+  );
 
   const comp = rows[0];
   if (!comp) {
@@ -102,16 +113,19 @@ export async function getCompanyLicenseGuard(companyId: string, forceRefresh = f
     };
   }
 
-  const [empCountRow] = await sql`
-    SELECT COUNT(*)::int AS total FROM employees
-    WHERE company_id = ${companyId} AND COALESCE(UPPER(status), 'ACTIVE') = 'ACTIVE'
-  `;
-  const [branchCountRow] = await sql`
-    SELECT COUNT(*)::int AS total FROM branches WHERE company_id = ${companyId}
-  `;
+  const empRes = await query<{ total: number }>(
+    `SELECT COUNT(*)::int AS total FROM hr_employees
+     WHERE company_id = $1 AND COALESCE(UPPER(status), 'ACTIVE') = 'ACTIVE'`,
+    [companyId]
+  );
+  const branchRes = await query<{ total: number }>(
+    `SELECT COUNT(*)::int AS total FROM hr_branches
+     WHERE company_id = $1 AND COALESCE(is_active, TRUE) = TRUE`,
+    [companyId]
+  );
   const usage = {
-    employees: Number(empCountRow?.total ?? 0),
-    branches: Number(branchCountRow?.total ?? 0),
+    employees: Number(empRes.rows[0]?.total ?? 0),
+    branches: Number(branchRes.rows[0]?.total ?? 0),
   };
 
   if (!comp.license_key) {
@@ -135,34 +149,41 @@ export async function getCompanyLicenseGuard(companyId: string, forceRefresh = f
     try {
       const remote = await verifyRemoteLicense(comp.license_key, companyId, comp.name);
       const nextStatus = remote.valid ? 'ACTIVE' : 'EXPIRED';
-      await sql`
-        UPDATE companies SET
-          license_status = ${nextStatus},
-          license_plan = ${remote.valid ? remote.plan : comp.license_plan},
-          license_expires_at = ${remote.valid ? remote.expiresAt : comp.license_expires_at},
-          max_employees = ${remote.valid ? remote.maxEmployees : comp.max_employees},
-          max_branches = ${remote.valid ? remote.maxBranches : comp.max_branches},
-          license_verified_at = NOW()
-        WHERE id = ${companyId}
-      `;
+      const nextPlan = remote.valid ? remote.plan : comp.license_plan;
+      const nextExpires = remote.valid ? remote.expiresAt : comp.license_expires_at;
+      const nextMaxEmp = remote.valid ? remote.maxEmployees : comp.max_employees;
+      const nextMaxBranch = remote.valid ? remote.maxBranches : comp.max_branches;
+
+      await query(
+        `UPDATE hr_companies SET
+           license_status = $1,
+           license_plan = $2,
+           license_expires_at = $3,
+           max_employees = $4,
+           max_branches = $5,
+           license_verified_at = NOW()
+         WHERE id = $6`,
+        [nextStatus, nextPlan, nextExpires, nextMaxEmp, nextMaxBranch, companyId]
+      );
+
       comp.license_status = nextStatus;
-      if (remote.valid) {
-        comp.license_plan = remote.plan;
-        comp.license_expires_at = remote.expiresAt;
-        comp.max_employees = remote.maxEmployees;
-        comp.max_branches = remote.maxBranches;
-      }
+      comp.license_plan = nextPlan;
+      comp.license_expires_at = nextExpires;
+      comp.max_employees = nextMaxEmp;
+      comp.max_branches = nextMaxBranch;
     } catch {
       // Offline Grace Period: หากติดต่อ License Master ไม่ได้ชั่วคราว ให้ใช้ Cache ล่าสุดต่อได้
     }
   }
 
-  const isExpired = comp.license_expires_at && new Date(comp.license_expires_at).getTime() < now;
+  const isExpired = Boolean(
+    comp.license_expires_at && new Date(comp.license_expires_at).getTime() < now
+  );
   const valid = comp.license_status === 'ACTIVE' && !isExpired;
 
   return {
     valid,
-    status: isExpired ? 'EXPIRED' : (comp.license_status as LicenseStatus['status']),
+    status: isExpired ? 'EXPIRED' : ((comp.license_status || 'UNLICENSED') as LicenseStatus['status']),
     plan: String(comp.license_plan || 'PRO'),
     licenseKey: String(comp.license_key),
     expiresAt: comp.license_expires_at ? new Date(comp.license_expires_at).toISOString() : null,
@@ -184,13 +205,17 @@ export async function assertLicenseActive(companyId: string) {
 export async function assertEmployeeQuota(companyId: string) {
   const guard = await assertLicenseActive(companyId);
   if (guard.usage.employees >= guard.maxEmployees) {
-    throw new Error(`เกินโควตาพนักงานสูงสุดตามแพ็กเกจ (${guard.usage.employees}/${guard.maxEmployees} คน) กรุณาอัปเกรด License`);
+    throw new Error(
+      `เกินโควตาพนักงานสูงสุดตามแพ็กเกจ (${guard.usage.employees}/${guard.maxEmployees} คน) กรุณาอัปเกรด License`
+    );
   }
 }
 
 export async function assertBranchQuota(companyId: string) {
   const guard = await assertLicenseActive(companyId);
   if (guard.usage.branches >= guard.maxBranches) {
-    throw new Error(`เกินโควตาสาขาสูงสุดตามแพ็กเกจ (${guard.usage.branches}/${guard.maxBranches} สาขา) กรุณาอัปเกรด License`);
+    throw new Error(
+      `เกินโควตาสาขาสูงสุดตามแพ็กเกจ (${guard.usage.branches}/${guard.maxBranches} สาขา) กรุณาอัปเกรด License`
+    );
   }
 }
