@@ -15,7 +15,7 @@ export interface LicenseStatus {
   message?: string;
 }
 
-const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // Re-verify กับ License Master ทุก 12 ชั่วโมง
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // Re-verify กับ Supabase Master ทุก 12 ชั่วโมง
 
 let schemaEnsured = false;
 
@@ -40,29 +40,32 @@ export async function ensureLicenseSchema() {
 }
 
 export async function verifyRemoteLicense(licenseKey: string, deviceId: string, companyName?: string) {
-  const masterUrl = process.env.LICENSE_MASTER_URL;
-  if (!masterUrl) {
-    throw new Error('ยังไม่ได้ตั้งค่า LICENSE_MASTER_URL ใน Environment Variables (.env)');
+  const sbUrl = (process.env.LICENSE_SUPABASE_URL || 'https://pnhtcxumapthwzawplzd.supabase.co').replace(/\/$/, '');
+  const sbKey = process.env.LICENSE_SUPABASE_ANON_KEY;
+
+  if (!sbKey) {
+    throw new Error('ยังไม่ได้ตั้งค่า LICENSE_SUPABASE_ANON_KEY ใน Environment Variables (.env)');
   }
 
-  const res = await fetch(masterUrl, {
+  const res = await fetch(`${sbUrl}/rest/v1/rpc/verify_hrpay_license`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: sbKey,
+      Authorization: `Bearer ${sbKey}`,
+    },
     body: JSON.stringify({
-      action: 'verify',
-      product_code: 'HRPAY',
-      license_key: licenseKey.trim().toUpperCase(),
-      device_id: deviceId,
-      device_name: companyName || 'HRPay Tenant',
+      p_license_key: licenseKey.trim().toUpperCase(),
+      p_tenant_id: deviceId || companyName || null,
     }),
     cache: 'no-store',
   });
 
   const data = await res.json();
-  if (!res.ok || !data.valid) {
+  if (!res.ok || !data?.valid) {
     return {
       valid: false as const,
-      message: data.message || 'License Key ไม่ถูกต้อง หมดอายุ หรือไม่รองรับระบบ HRPay',
+      message: data?.message || 'License Key ไม่ถูกต้อง หมดอายุ หรือไม่รองรับระบบ HRPay',
     };
   }
 
@@ -172,7 +175,7 @@ export async function getCompanyLicenseGuard(companyId: string, forceRefresh = f
       comp.max_employees = nextMaxEmp;
       comp.max_branches = nextMaxBranch;
     } catch {
-      // Offline Grace Period: หากติดต่อ License Master ไม่ได้ชั่วคราว ให้ใช้ Cache ล่าสุดต่อได้
+      // Offline Grace Period: หากติดต่อ Supabase Master ไม่ได้ชั่วคราว ให้ใช้ Cache ล่าสุดต่อได้
     }
   }
 
