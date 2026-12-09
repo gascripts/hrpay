@@ -9,7 +9,7 @@ import LicenseManagementCard from "./LicenseManagementCard";
 interface Props {
   companies: Company[];
   employees: Employee[];
-  onNotify: (title: string, message: string, type?: "success" | "error" | "warning" | "info") => void;
+  onNotify: (title: string, message: string, type: "success" | "error" | "warning" | "info") => void;
   onRefresh: () => void;
 }
 
@@ -37,7 +37,7 @@ export function CompanySettingsPanel({ companies, employees, onNotify, onRefresh
     setModalOpen(true);
   };
 
-  const openEdit = (c: Company) => {
+  const openEdit = (c: Company & { phone?: string | null }) => {
     setEditing(c);
     setForm({
       name: c.name,
@@ -140,6 +140,7 @@ export function CompanySettingsPanel({ companies, employees, onNotify, onRefresh
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {companies.map((c) => {
           const empCount = employees.filter((e) => (e.company_id || 1) === c.id).length;
+          const compPhone = (c as Company & { phone?: string | null }).phone;
           return (
             <div key={c.id} className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm flex flex-col justify-between gap-4">
               <div>
@@ -158,7 +159,7 @@ export function CompanySettingsPanel({ companies, employees, onNotify, onRefresh
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-3 line-clamp-2">{c.address || "ยังไม่ระบุที่อยู่"}</p>
-                {c.phone && <p className="text-xs text-slate-400 mt-1">โทร: {c.phone}</p>}
+                {compPhone && <p className="text-xs text-slate-400 mt-1">โทร: {compPhone}</p>}
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
