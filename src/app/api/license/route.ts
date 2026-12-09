@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { ensureSchema } from '@/lib/schema';
+import { ensureDatabaseInitialized } from '@/lib/schema';
 import {
   ensureLicenseSchema,
   getCompanyLicenseGuard,
@@ -19,7 +19,7 @@ function normalizeSlug(raw: string): string {
 // GET /api/license?companyId=xxx&refresh=1 -> เช็กสถานะ License และโควตาของบริษัท
 export async function GET(req: NextRequest) {
   try {
-    await ensureSchema();
+    await ensureDatabaseInitialized();
     const { searchParams } = new URL(req.url);
     const companyId = searchParams.get('companyId');
     const refresh = searchParams.get('refresh') === '1';
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
 // POST /api/license -> รองรับทั้ง activate (บริษัทเดิม) และ onboard (เปิดบริษัทใหม่)
 export async function POST(req: NextRequest) {
   try {
-    await ensureSchema();
+    await ensureDatabaseInitialized();
     await ensureLicenseSchema();
 
     const body = await req.json();

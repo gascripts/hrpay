@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { ensureSchema } from '@/lib/schema';
+import { ensureDatabaseInitialized } from '@/lib/schema';
 import { ensureLicenseSchema } from '@/lib/license-guard';
 
 // GET /api/companies/by-slug?slug=acme -> ดึงข้อมูลบริษัทจาก Path URL /c/[companySlug]
 export async function GET(req: NextRequest) {
   try {
-    await ensureSchema();
+    await ensureDatabaseInitialized();
     await ensureLicenseSchema();
 
     const { searchParams } = new URL(req.url);
