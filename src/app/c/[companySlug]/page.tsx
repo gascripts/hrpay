@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 
 interface CompanyPublicInfo {
@@ -11,7 +11,7 @@ interface CompanyPublicInfo {
   license_status?: string;
 }
 
-export default function CompanySlugLoginPage() {
+function CompanySlugLoginContent() {
   const params = useParams<{ companySlug: string }>();
   const router = useRouter();
   const slug = String(params?.companySlug || '').toLowerCase();
@@ -161,5 +161,19 @@ export default function CompanySlugLoginPage() {
         </form>
       </div>
     </div>
+  );
+}
+
+export default function CompanySlugLoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center">
+          กำลังโหลดหน้าเข้าสู่ระบบ...
+        </div>
+      }
+    >
+      <CompanySlugLoginContent />
+    </Suspense>
   );
 }
