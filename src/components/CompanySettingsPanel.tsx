@@ -21,7 +21,7 @@ interface Props {
   companyId?: string;
 }
 
-export default function CompanySettingsPanel({ settings, onRefresh, companyId }: Props) {
+export function CompanySettingsPanel({ settings, onRefresh, companyId }: Props) {
   const [form, setForm] = useState({
     company_name: settings?.company_name || "",
     work_start: settings?.work_start || "08:00",
@@ -468,3 +468,5 @@ export default function CompanySettingsPanel({ settings, onRefresh, companyId }:
     </div>
   );
 }
+
+export default CompanySettingsPanel;
