@@ -1,408 +1,470 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Building2, MapPinned, Save, Plus, Edit3, Users, Landmark } from "lucide-react";
-import { Company, Employee } from "@/types/hr";
-import { WeeklyOffDaysPicker } from "./WeeklyOffDaysPicker";
+import React, { useState, useEffect, useCallback } from "react";
+import { Building2, Clock, MapPin, Save, CheckCircle2, Info, Calendar, CalendarOff, ShieldCheck } from "lucide-react";
+import { CompanySettings } from "@/types/hr";
+import LicenseManagementCard from "@/components/LicenseManagementCard";
+
+const DAYS_OF_WEEK = [
+  { id: 1, label: "จันทร์" },
+  { id: 2, label: "อังคาร" },
+  { id: 3, label: "พุธ" },
+  { id: 4, label: "พฤหัสบดี" },
+  { id: 5, label: "ศุกร์" },
+  { id: 6, label: "เสาร์" },
+  { id: 0, label: "อาทิตย์" },
+];
 
 interface Props {
-  companies: Company[];
-  employees: Employee[];
-  onNotify: (title: string, message: string, type: "success" | "warning" | "error" | "info") => void;
-  onRefresh: () => Promise<void>;
+  settings: CompanySettings;
+  onRefresh: () => void;
+  companyId?: string;
 }
 
-export function CompanySettingsPanel({ companies, employees, onNotify, onRefresh }: Props) {
-  const primary = companies[0];
-  const [savingMain, setSavingMain] = useState(false);
-  const [savingBranch, setSavingBranch] = useState(false);
-
-  const [mainCompany, setMainCompany] = useState<Record<string, unknown>>({
-    name: primary?.name || "",
-    tax_id: primary?.tax_id || "",
-    branch_code: primary?.branch_code || "00000",
-    branch_name: primary?.branch_name || "สำนักงานใหญ่",
-    sso_account_no: "",
-    sso_branch_code: "00",
-    efiling_mode: "export_file",
-    address: primary?.address || "",
-    phone: "",
+export default function CompanySettingsPanel({ settings, onRefresh, companyId }: Props) {
+  const [form, setForm] = useState({
+    company_name: settings?.company_name || "",
+    work_start: settings?.work_start || "08:00",
+    work_end: settings?.work_end || "17:00",
+    break_minutes: String(settings?.break_minutes ?? 60),
+    late_grace_minutes: String(settings?.late_grace_minutes ?? 5),
+    ot_multiplier: String(settings?.ot_multiplier ?? 1.5),
+    holiday_multiplier: String(settings?.holiday_multiplier ?? 2.0),
+    work_days: settings?.work_days || "1,2,3,4,5",
+    gps_lat: settings?.gps_lat !== null && settings?.gps_lat !== undefined ? String(settings.gps_lat) : "",
+    gps_lng: settings?.gps_lng !== null && settings?.gps_lng !== undefined ? String(settings.gps_lng) : "",
+    gps_radius_meters: String(settings?.gps_radius_meters ?? 500),
+    enforce_shift_window: settings?.enforce_shift_window ?? false,
+    shift_window_before_minutes: String(settings?.shift_window_before_minutes ?? 120),
+    shift_window_after_minutes: String(settings?.shift_window_after_minutes ?? 180),
+    block_holiday_checkin: settings?.block_holiday_checkin ?? false,
   });
 
-  const [branchForm, setBranchForm] = useState<{
-    id?: number;
-    name: string;
-    code: string;
-    branchCode: string;
-    branchName: string;
-    parentCompanyId: string;
-    taxId: string;
-    address: string;
-  }>({
-    name: "",
-    code: "",
-    branchCode: "00001",
-    branchName: "",
-    parentCompanyId: primary?.id ? String(primary.id) : "",
-    taxId: primary?.tax_id || "",
-    address: "",
-  });
-
-  const loadMainCompanyDetails = useCallback(async () => {
-    try {
-      const res = await fetch("/api/payroll-suite", { cache: "no-store" });
-      const data = await res.json();
-      if (data.ok && data.company) {
-        setMainCompany(data.company);
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
+  const [saving, setSaving] = useState(false);
+  const [savedToast, setSavedToast] = useState(false);
+  const [error, setError] = useState("");
+  const [resolvedCompanyId, setResolvedCompanyId] = useState<string>(companyId || "1");
 
   useEffect(() => {
-    loadMainCompanyDetails();
-  }, [loadMainCompanyDetails]);
+    if (companyId) {
+      setResolvedCompanyId(String(companyId));
+      return;
+    }
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("hrpay_company_id");
+      if (stored) setResolvedCompanyId(stored);
+    }
+  }, [companyId]);
 
-  const handleSaveMainCompany = async (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!settings) return;
+    setForm({
+      company_name: settings.company_name || "",
+      work_start: settings.work_start || "08:00",
+      work_end: settings.work_end || "17:00",
+      break_minutes: String(settings.break_minutes ?? 60),
+      late_grace_minutes: String(settings.late_grace_minutes ?? 5),
+      ot_multiplier: String(settings.ot_multiplier ?? 1.5),
+      holiday_multiplier: String(settings.holiday_multiplier ?? 2.0),
+      work_days: settings.work_days || "1,2,3,4,5",
+      gps_lat: settings.gps_lat !== null && settings.gps_lat !== undefined ? String(settings.gps_lat) : "",
+      gps_lng: settings.gps_lng !== null && settings.gps_lng !== undefined ? String(settings.gps_lng) : "",
+      gps_radius_meters: String(settings.gps_radius_meters ?? 500),
+      enforce_shift_window: settings.enforce_shift_window ?? false,
+      shift_window_before_minutes: String(settings.shift_window_before_minutes ?? 120),
+      shift_window_after_minutes: String(settings.shift_window_after_minutes ?? 180),
+      block_holiday_checkin: settings.block_holiday_checkin ?? false,
+    });
+  }, [settings]);
+
+  const activeDays = form.work_days
+    .split(",")
+    .map((d) => Number(d.trim()))
+    .filter((n) => !Number.isNaN(n));
+
+  const toggleDay = (dayId: number) => {
+    const next = activeDays.includes(dayId)
+      ? activeDays.filter((d) => d !== dayId)
+      : [...activeDays, dayId];
+    setForm({ ...form, work_days: next.join(",") });
+  };
+
+  const handleGetCurrentGps = useCallback(() => {
+    if (!navigator.geolocation) {
+      setError("เบราว์เซอร์ไม่รองรับการดึงพิกัด GPS");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setForm((prev) => ({
+          ...prev,
+          gps_lat: pos.coords.latitude.toFixed(6),
+          gps_lng: pos.coords.longitude.toFixed(6),
+        }));
+      },
+      () => setError("ไม่สามารถดึงพิกัดได้ กรุณาอนุญาตการเข้าถึงตำแหน่ง")
+    );
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavingMain(true);
+    setSaving(true);
+    setError("");
     try {
-      const res = await fetch("/api/payroll-suite", {
+      const res = await fetch("/api/hr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "save_company_and_payroll_settings",
-          company: mainCompany,
+          action: "update_settings",
+          ...form,
         }),
       });
       const data = await res.json();
-      if (data.ok) {
-        onNotify(
-          "บันทึกข้อมูลบริษัทหลักสำเร็จ",
-          "อัปเดตข้อมูลนิติบุคคล เลขผู้เสียภาษี และประกันสังคมเรียบร้อยแล้ว",
-          "success"
-        );
-        await onRefresh();
-        await loadMainCompanyDetails();
-      } else {
-        onNotify("บันทึกไม่สำเร็จ", data.error || "กรุณาลองใหม่อีกครั้ง", "error");
-      }
+      if (!res.ok) throw new Error(data.error || "บันทึกไม่สำเร็จ");
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 3000);
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
     } finally {
-      setSavingMain(false);
-    }
-  };
-
-  const handleSaveBranch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingBranch(true);
-    try {
-      const res = await fetch("/api/enterprise", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "upsert_company", payload: branchForm }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        onNotify("บันทึกสาขาไม่สำเร็จ", data.error || "กรุณาตรวจสอบรหัสสาขา", "error");
-        return;
-      }
-      onNotify(
-        branchForm.id ? "อัปเดตข้อมูลสาขาเรียบร้อย" : "เพิ่มบริษัท / สาขาใหม่เรียบร้อย",
-        `${branchForm.name} (${branchForm.code})`,
-        "success"
-      );
-      setBranchForm({
-        name: "",
-        code: "",
-        branchCode: "00001",
-        branchName: "",
-        parentCompanyId: primary?.id ? String(primary.id) : "",
-        taxId: String(mainCompany.tax_id || ""),
-        address: "",
-      });
-      await onRefresh();
-    } finally {
-      setSavingBranch(false);
+      setSaving(false);
     }
   };
 
   return (
-    <div className="space-y-6 text-xs">
-      {/* Main Company Legal / Tax / SSO Profile */}
-      <form onSubmit={handleSaveMainCompany} className="glass-card p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-6">
+      <LicenseManagementCard companyId={resolvedCompanyId} />
+
+      <form onSubmit={handleSave} className="space-y-6">
+      {/* Header Banner */}
+      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+            <Building2 className="w-6 h-6" />
+          </div>
           <div>
-            <h3 className="font-extrabold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-              <Landmark className="w-5 h-5 text-sky-600" /> ข้อมูลบริษัทหลัก (นิติบุคคล, ภาษี ภ.ง.ด. & ประกันสังคม)
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              ข้อมูลนี้จะแสดงบนสลิปเงินเดือน หนังสือรับรองการทำงาน 50 ทวิ และรายงานประกันสังคม (สปส.1-10)
+            <h2 className="text-lg font-extrabold text-slate-900">ตั้งค่าบริษัทและกฎเวลาทำงาน</h2>
+            <p className="text-xs text-slate-500">
+              กำหนดเวลาเข้า-ออกงาน วันทำงานปกติ อัตราค่าล่วงเวลา (OT) และพิกัด GPS
             </p>
           </div>
         </div>
+        {savedToast && (
+          <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2 rounded-xl text-xs font-bold">
+            <CheckCircle2 className="w-4 h-4" />
+            บันทึกการตั้งค่าเรียบร้อยแล้ว
+          </div>
+        )}
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          <div className="lg:col-span-2">
-            <label className="font-bold text-slate-700">ชื่อบริษัท (นิติบุคคล) *</label>
-            <input
-              required
-              placeholder="เช่น บริษัท เอ็มพรีโอ เทค จำกัด"
-              value={String(mainCompany.name || "")}
-              onChange={(e) => setMainCompany({ ...mainCompany, name: e.target.value })}
-              className="mt-1 w-full bg-white px-3.5 py-2.5 font-bold"
-            />
-          </div>
-          <div>
-            <label className="font-bold text-slate-700">เบอร์โทรสำนักงาน</label>
-            <input
-              placeholder="02-xxx-xxxx"
-              value={String(mainCompany.phone || "")}
-              onChange={(e) => setMainCompany({ ...mainCompany, phone: e.target.value })}
-              className="mt-1 w-full bg-white px-3.5 py-2.5"
-            />
-          </div>
-          <div>
-            <label className="font-bold text-slate-700">เลขประจำตัวผู้เสียภาษี (13 หลัก)</label>
-            <input
-              placeholder="0105556000000"
-              value={String(mainCompany.tax_id || "")}
-              onChange={(e) => setMainCompany({ ...mainCompany, tax_id: e.target.value })}
-              className="mt-1 w-full bg-white px-3.5 py-2.5 font-mono font-bold"
-            />
-          </div>
-          <div>
-            <label className="font-bold text-slate-700">รหัสสาขาสรรพากร (สนญ. = 00000)</label>
-            <input
-              placeholder="00000"
-              value={String(mainCompany.branch_code || "00000")}
-              onChange={(e) => setMainCompany({ ...mainCompany, branch_code: e.target.value })}
-              className="mt-1 w-full bg-white px-3.5 py-2.5 font-mono"
-            />
-          </div>
-          <div>
-            <label className="font-bold text-slate-700">ชื่อสาขาหลัก</label>
-            <input
-              placeholder="สำนักงานใหญ่"
-              value={String(mainCompany.branch_name || "")}
-              onChange={(e) => setMainCompany({ ...mainCompany, branch_name: e.target.value })}
-              className="mt-1 w-full bg-white px-3.5 py-2.5 font-semibold"
-            />
-          </div>
-          <div>
-            <label className="font-bold text-slate-700">เลขบัญชีนายจ้างประกันสังคม</label>
-            <input
-              placeholder="10-0000000-0"
-              value={String(mainCompany.sso_account_no || "")}
-              onChange={(e) => setMainCompany({ ...mainCompany, sso_account_no: e.target.value })}
-              className="mt-1 w-full bg-white px-3.5 py-2.5 font-mono"
-            />
-          </div>
-          <div>
-            <label className="font-bold text-slate-700">รหัสสาขาประกันสังคม</label>
-            <input
-              placeholder="00"
-              value={String(mainCompany.sso_branch_code || "00")}
-              onChange={(e) => setMainCompany({ ...mainCompany, sso_branch_code: e.target.value })}
-              className="mt-1 w-full bg-white px-3.5 py-2.5 font-mono"
-            />
-          </div>
-          <div>
-            <label className="font-bold text-slate-700">ช่องทางยื่นภาษี ภ.ง.ด.1</label>
-            <select
-              value={String(mainCompany.efiling_mode || "export_file")}
-              onChange={(e) => setMainCompany({ ...mainCompany, efiling_mode: e.target.value })}
-              className="mt-1 w-full bg-white px-3.5 py-2.5 font-bold"
-            >
-              <option value="export_file">ส่งออกไฟล์ TXT/CSV อัปโหลด e-Filing</option>
-              <option value="ewht_api">เชื่อมต่อ API (e-Withholding Tax)</option>
-            </select>
-          </div>
-          <div className="md:col-span-2 lg:col-span-3">
-            <label className="font-bold text-slate-700">ที่อยู่จดทะเบียนบริษัท</label>
-            <textarea
-              rows={2}
-              placeholder="เลขที่ อาคาร ถนน แขวง เขต จังหวัด รหัสไปรษณีย์..."
-              value={String(mainCompany.address || "")}
-              onChange={(e) => setMainCompany({ ...mainCompany, address: e.target.value })}
-              className="mt-1 w-full bg-white px-3.5 py-2.5"
-            />
-          </div>
-          <div className="md:col-span-2 lg:col-span-3 rounded-2xl bg-sky-50/70 border border-sky-200 p-4">
-            <WeeklyOffDaysPicker
-              label="วันทำงาน & วันหยุดประจำสัปดาห์มาตรฐานของบริษัท (ระบบจะปิดหน้าลงเวลาอัตโนมัติในวันหยุด)"
-              value={String(mainCompany.default_weekly_off_days || "เสาร์-อาทิตย์")}
-              onChange={(val) => setMainCompany({ ...mainCompany, default_weekly_off_days: val })}
-            />
-          </div>
+      {error && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+          {error}
         </div>
+      )}
 
-        <button
-          type="submit"
-          disabled={savingMain}
-          className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#17C3D4] to-[#0284C7] hover:brightness-105 text-white px-6 py-2.5 font-extrabold shadow-md disabled:opacity-50"
-        >
-          <Save className="w-4 h-4" />
-          <span>{savingMain ? "กำลังบันทึก..." : "บันทึกข้อมูลบริษัทหลัก"}</span>
-        </button>
-      </form>
-
-      {/* Multi-Company / Subsidiary / Branch Management */}
-      <div className="glass-card p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="font-extrabold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-              <Building2 className="w-5 h-5 text-indigo-600" /> ตั้งค่าบริษัทในเครือ & สาขาทั้งหมด ({companies.length} แห่ง)
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              เพิ่ม/แก้ไข บริษัทแม่ บริษัทย่อย และสาขาต่างจังหวัด เพื่อผูกพนักงาน จุด GPS และการคำนวณเงินเดือนแยกสาขา
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSaveBranch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 bg-sky-50/60 border border-sky-200/80 rounded-2xl p-4">
+      {/* Company Info */}
+      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
+        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <Building2 className="w-4 h-4 text-indigo-600" />
+          ข้อมูลองค์กร
+        </h3>
+        <div>
+          <label className="text-xs font-semibold text-slate-600">ชื่อบริษัท / องค์กร</label>
           <input
+            type="text"
             required
-            placeholder="ชื่อบริษัท / บริษัทย่อย *"
-            value={branchForm.name}
-            onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })}
-            className="bg-white px-3.5 py-2 font-semibold"
+            value={form.company_name}
+            onChange={(e) => setForm({ ...form, company_name: e.target.value })}
+            className="w-full mt-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
           />
-          <input
-            required
-            placeholder="รหัสบริษัท/สาขา (เช่น HQ, BKK-01) *"
-            value={branchForm.code}
-            onChange={(e) => setBranchForm({ ...branchForm, code: e.target.value })}
-            className="bg-white px-3.5 py-2 font-mono font-bold"
-          />
-          <input
-            placeholder="ชื่อสาขา (เช่น สำนักงานใหญ่ / เชียงใหม่)"
-            value={branchForm.branchName}
-            onChange={(e) => setBranchForm({ ...branchForm, branchName: e.target.value })}
-            className="bg-white px-3.5 py-2 font-semibold"
-          />
-          <input
-            placeholder="รหัสสาขาสรรพากร (เช่น 00000, 00001)"
-            value={branchForm.branchCode}
-            onChange={(e) => setBranchForm({ ...branchForm, branchCode: e.target.value })}
-            className="bg-white px-3.5 py-2 font-mono"
-          />
-          <select
-            value={branchForm.parentCompanyId}
-            onChange={(e) => setBranchForm({ ...branchForm, parentCompanyId: e.target.value })}
-            className="bg-white px-3.5 py-2 font-semibold"
-          >
-            <option value="">เป็นบริษัทแม่ (Parent Company)</option>
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                สาขา/บริษัทย่อยของ: {c.name} ({c.code})
-              </option>
-            ))}
-          </select>
-          <input
-            placeholder="เลขประจำตัวผู้เสียภาษี (13 หลัก)"
-            value={branchForm.taxId}
-            onChange={(e) => setBranchForm({ ...branchForm, taxId: e.target.value })}
-            className="bg-white px-3.5 py-2 font-mono"
-          />
-          <input
-            placeholder="ที่อยู่สาขา / สำนักงาน"
-            value={branchForm.address}
-            onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })}
-            className="sm:col-span-2 bg-white px-3.5 py-2"
-          />
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={savingBranch}
-              className="flex-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-4 py-2 shadow-sm transition inline-flex items-center justify-center gap-1.5"
-            >
-              {branchForm.id ? <Save className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-              <span>{branchForm.id ? "อัปเดตสาขา" : "เพิ่มบริษัท / สาขา"}</span>
-            </button>
-            {branchForm.id && (
-              <button
-                type="button"
-                onClick={() =>
-                  setBranchForm({
-                    name: "",
-                    code: "",
-                    branchCode: "00001",
-                    branchName: "",
-                    parentCompanyId: primary?.id ? String(primary.id) : "",
-                    taxId: String(mainCompany.tax_id || ""),
-                    address: "",
-                  })
-                }
-                className="rounded-xl bg-white border border-slate-200 text-slate-700 font-bold px-3.5 py-2 hover:bg-slate-100"
-              >
-                ยกเลิก
-              </button>
-            )}
-          </div>
-        </form>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {companies.map((c) => {
-            const empCount = employees.filter((e) => Number(e.company_id || 1) === c.id).length;
-            const parentComp = c.parent_company_id
-              ? companies.find((p) => p.id === c.parent_company_id)
-              : null;
-            return (
-              <div
-                key={c.id}
-                className="rounded-2xl border border-sky-100 bg-white p-4 space-y-2 shadow-xs hover:border-sky-300 transition"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">
-                      {c.code} • สาขา {c.branch_code || "00000"}
-                    </span>
-                    <p className="font-extrabold text-slate-900 mt-1.5 truncate">{c.name}</p>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      {c.branch_name || "สำนักงานใหญ่"}
-                      {parentComp ? ` • ในเครือ ${parentComp.name}` : " • บริษัทแม่"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setBranchForm({
-                        id: c.id,
-                        name: c.name,
-                        code: c.code,
-                        branchCode: c.branch_code || "00000",
-                        branchName: c.branch_name || "",
-                        parentCompanyId: c.parent_company_id ? String(c.parent_company_id) : "",
-                        taxId: c.tax_id || "",
-                        address: c.address || "",
-                      })
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-700 hover:text-sky-700 px-2.5 py-1 text-[11px] font-bold shrink-0"
-                  >
-                    <Edit3 className="w-3 h-3" /> แก้ไข
-                  </button>
-                </div>
-                {c.address && (
-                  <p className="text-[11px] text-slate-500 flex items-start gap-1 line-clamp-2">
-                    <MapPinned className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                    <span>{c.address}</span>
-                  </p>
-                )}
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-600">
-                  <span className="inline-flex items-center gap-1">
-                    <Users className="w-3.5 h-3.5 text-indigo-500" />
-                    พนักงาน: <strong>{empCount} คน</strong>
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-400 truncate max-w-[140px]">
-                    Tax: {c.tax_id || "-"}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
         </div>
       </div>
+
+      {/* Working Hours & Rules */}
+      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-5">
+        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <Clock className="w-4 h-4 text-indigo-600" />
+          เวลาทำงานมาตรฐาน และอัตราค่าล่วงเวลา (OT)
+        </h3>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div>
+            <label className="text-xs font-semibold text-slate-600">เวลาเข้างานปกติ</label>
+            <input
+              type="time"
+              required
+              value={form.work_start}
+              onChange={(e) => setForm({ ...form, work_start: e.target.value })}
+              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:border-indigo-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600">เวลาเลิกงานปกติ</label>
+            <input
+              type="time"
+              required
+              value={form.work_end}
+              onChange={(e) => setForm({ ...form, work_end: e.target.value })}
+              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:border-indigo-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600">เวลาพักกลางวัน (นาที)</label>
+            <input
+              type="number"
+              min="0"
+              max="180"
+              value={form.break_minutes}
+              onChange={(e) => setForm({ ...form, break_minutes: e.target.value })}
+              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600">ผ่อนผันสายได้ (นาที)</label>
+            <input
+              type="number"
+              min="0"
+              max="60"
+              value={form.late_grace_minutes}
+              onChange={(e) => setForm({ ...form, late_grace_minutes: e.target.value })}
+              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600">ตัวคูณ OT วันปกติ (เท่า)</label>
+            <input
+              type="number"
+              step="0.1"
+              min="1"
+              max="5"
+              value={form.ot_multiplier}
+              onChange={(e) => setForm({ ...form, ot_multiplier: e.target.value })}
+              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600">ตัวคูณทำงานวันหยุด (เท่า)</label>
+            <input
+              type="number"
+              step="0.1"
+              min="1"
+              max="5"
+              value={form.holiday_multiplier}
+              onChange={(e) => setForm({ ...form, holiday_multiplier: e.target.value })}
+              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Working Days */}
+        <div>
+          <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5 mb-2">
+            <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+            วันทำงานปกติประจำสัปดาห์ (วันที่ไม่เลือกจะถือเป็นวันหยุดประจำสัปดาห์)
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {DAYS_OF_WEEK.map((day) => {
+              const active = activeDays.includes(day.id);
+              return (
+                <button
+                  key={day.id}
+                  type="button"
+                  onClick={() => toggleDay(day.id)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                    active
+                      ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {day.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Attendance Access & Holiday Restrictions */}
+      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-5">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-indigo-600" />
+            กฎการจำกัดสิทธิ์เข้า-ออกงานและวันหยุด
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            ควบคุมการลงเวลาให้ตรงตามช่วงเวลาเข้า-ออกงาน และป้องกันการลงเวลาในวันหยุด (หากพนักงานมีคำขอ OT ที่อนุมัติแล้ว ระบบจะอนุญาตให้ลงเวลาได้)
+          </p>
+        </div>
+
+        {/* Rule 1: Enforce Shift Window */}
+        <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/60 space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-0.5">
+              <div className="text-sm font-bold text-slate-900">
+                จำกัดการลงเวลาตามช่วงเวลาเข้า-ออกงาน
+              </div>
+              <p className="text-xs text-slate-500">
+                อนุญาตให้กดเข้า-ออกงานได้เฉพาะในช่วงเวลาที่กำหนดเทียบกับกะทำงาน ({form.work_start} - {form.work_end}) ของแต่ละคน
+              </p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+              <input
+                type="checkbox"
+                checked={form.enforce_shift_window}
+                onChange={(e) => setForm({ ...form, enforce_shift_window: e.target.checked })}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+            </label>
+          </div>
+
+          {form.enforce_shift_window && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-200/80">
+              <div>
+                <label className="text-xs font-semibold text-slate-700">
+                  เปิดให้ลงเวลาเข้างานล่วงหน้าได้ (นาที)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="720"
+                  step="15"
+                  value={form.shift_window_before_minutes}
+                  onChange={(e) => setForm({ ...form, shift_window_before_minutes: e.target.value })}
+                  className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:border-indigo-500 outline-none"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  เช่น 120 นาที = กะ 08:00 น. จะเริ่มลงเวลาได้ตั้งแต่ 06:00 น.
+                </p>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-700">
+                  เปิดให้ลงเวลาออกงานหลังเลิกงานได้สูงสุด (นาที)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="720"
+                  step="15"
+                  value={form.shift_window_after_minutes}
+                  onChange={(e) => setForm({ ...form, shift_window_after_minutes: e.target.value })}
+                  className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:border-indigo-500 outline-none"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  เช่น 180 นาที = เลิกงาน 17:00 น. จะลงเวลาออกได้ถึง 20:00 น.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Rule 2: Block Holiday Check-in */}
+        <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/60 flex items-start justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <CalendarOff className="w-4 h-4 text-rose-500" />
+              ไม่อนุญาตให้ลงเวลาในวันหยุด (วันหยุดประจำสัปดาห์ / วันหยุดบริษัท / วันหยุดประจำตัว)
+            </div>
+            <p className="text-xs text-slate-500">
+              หากตรงกับวันหยุดประจำสัปดาห์ของพนักงาน วันหยุดนักขัตฤกษ์บริษัท หรือวันหยุดส่วนตัว ระบบจะไม่อนุญาตให้ลงเวลา (ยกเว้นมีคำขอทำ OT ในวันนั้นที่ได้รับการอนุมัติแล้ว)
+            </p>
+          </div>
+          <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+            <input
+              type="checkbox"
+              checked={form.block_holiday_checkin}
+              onChange={(e) => setForm({ ...form, block_holiday_checkin: e.target.checked })}
+              className="sr-only peer"
+            />
+            <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-600"></div>
+          </label>
+        </div>
+      </div>
+
+      {/* GPS Geofencing */}
+      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-emerald-600" />
+              กำหนดจุดเช็กอิน GPS (Geofencing)
+            </h3>
+            <p className="text-xs text-slate-500">
+              หากเว้นว่างพิกัด ระบบจะอนุญาตให้เช็กอินจากทุกสถานที่
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleGetCurrentGps}
+            className="text-xs font-bold px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition"
+          >
+            ใช้พิกัดตำแหน่งปัจจุบันของฉัน
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className="text-xs font-semibold text-slate-600">Latitude (ละติจูด)</label>
+            <input
+              type="text"
+              placeholder="เช่น 13.756331"
+              value={form.gps_lat}
+              onChange={(e) => setForm({ ...form, gps_lat: e.target.value })}
+              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:border-indigo-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600">Longitude (ลองจิจูด)</label>
+            <input
+              type="text"
+              placeholder="เช่น 100.501762"
+              value={form.gps_lng}
+              onChange={(e) => setForm({ ...form, gps_lng: e.target.value })}
+              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:border-indigo-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600">รัศมีที่อนุญาต (เมตร)</label>
+            <input
+              type="number"
+              min="10"
+              max="10000"
+              value={form.gps_radius_meters}
+              onChange={(e) => setForm({ ...form, gps_radius_meters: e.target.value })}
+              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-start gap-2 text-[11px] text-slate-500 bg-slate-50 p-3 rounded-xl">
+          <Info className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
+          <span>
+            ระบบคำนวณเงินเดือนอัตโนมัติตามชั่วโมงทำงานจริง: (เงินเดือนฐาน ÷ 30 ÷ ชั่วโมงทำงานสุทธิต่อวัน)
+            พร้อมคำนวณเบี้ยขยัน โบนัส และรายการหักภาษี/ประกันสังคมในเมนู &ldquo;คำนวณเงินเดือน&rdquo;
+          </span>
+        </div>
+      </div>
+
+      {/* Submit */}
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={saving}
+          className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold text-sm px-6 py-3 rounded-2xl shadow-sm transition cursor-pointer"
+        >
+          <Save className="w-4 h-4" />
+          {saving ? "กำลังบันทึก..." : "บันทึกการตั้งค่าทั้งหมด"}
+        </button>
+      </div>
+      </form>
     </div>
   );
 }
