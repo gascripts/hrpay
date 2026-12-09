@@ -1,0 +1,342 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-mali), var(--font-noto-thai), var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  --font-formal: var(--font-noto-thai), var(--font-jakarta), system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-mali), var(--font-noto-thai), var(--font-jakarta), system-ui, -apple-system, sans-serif;
+    line-height: 1.65;
+  }
+
+  .font-formal-doc,
+  .font-formal-doc * {
+    font-family: var(--font-noto-thai), var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  }
+
+  .font-formal-doc .font-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  body {
+    background-image:
+      radial-gradient(at 0% 0%, rgba(14, 165, 233, 0.08) 0px, transparent 50%),
+      radial-gradient(at 100% 0%, rgba(99, 102, 241, 0.07) 0px, transparent 50%),
+      url("/ui/hero-glass.jpg");
+    background-size: cover;
+    background-position: center;
+    background-color: #f8fafc;
+    color: #0f172a;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4 {
+    letter-spacing: -0.015em;
+    line-height: 1.35;
+  }
+
+  body::selection {
+    background-color: #6366f1;
+    color: #ffffff;
+  }
+
+  input,
+  select,
+  textarea {
+    border-radius: 1rem;
+    border: 1px solid rgba(226, 232, 240, 0.85);
+    transition: all 0.2s ease;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: #6366f1;
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
+  }
+}
+
+/* 1. Skin 3D สำหรับแถบเมนูด้านบน (Floating Mobile-App Navbar) */
+.app-nav-skin {
+  background-image:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(49, 46, 129, 0.78), rgba(15, 23, 42, 0.88)),
+    url("/ui/nav-wave-3d.jpg");
+  background-size: cover;
+  background-position: center;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22);
+  border-radius: 2rem;
+  color: #ffffff;
+}
+
+/* 2. Skin 3D สำหรับส่วนลงเวลา, กล้องสแกนใบหน้า และ GPS */
+.app-gps-skin {
+  position: relative;
+  background-image:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(16, 185, 129, 0.68)),
+    url("/ui/face-gps-3d.jpg");
+  background-size: cover;
+  background-position: center;
+  border-radius: 2rem;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+/* 3. Skin 3D สำหรับสลิปเงินเดือน บัญชี และรายได้ */
+.app-payslip-skin {
+  position: relative;
+  background-image:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(236, 72, 153, 0.68)),
+    url("/ui/payslip-3d.jpg");
+  background-size: cover;
+  background-position: center;
+  border-radius: 2rem;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+/* 4. Skin 3D สำหรับแดชบอร์ด, วันหยุด, การลา และ WFH */
+.app-leave-skin {
+  position: relative;
+  background-image:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.88), rgba(6, 182, 212, 0.65)),
+    url("/ui/leave-wfh-3d.jpg");
+  background-size: cover;
+  background-position: center;
+  border-radius: 2rem;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+/* 5. Skin 3D สำหรับส่วนหัว HR, กฎใบเตือน และศูนย์อนุมัติ */
+.app-hr-skin {
+  position: relative;
+  background-image:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(244, 63, 94, 0.62)),
+    url("/ui/hr-shield-3d.jpg");
+  background-size: cover;
+  background-position: center;
+  border-radius: 2rem;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+/* 6. Skin 3D สำหรับองค์กร, โครงสร้างทีม, ตารางกะ และ ATS */
+.app-enterprise-skin {
+  position: relative;
+  background-image:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(124, 58, 237, 0.66)),
+    url("/ui/enterprise-org-3d.jpg");
+  background-size: cover;
+  background-position: center;
+  border-radius: 2rem;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+}
+
+/* === KAWAII ANIME GLOBAL CARDS & ANIMATIONS === */
+@keyframes walkAcross {
+  0% { transform: translateX(-30px) translateY(0px); }
+  25% { transform: translateX(25vw) translateY(-4px); }
+  50% { transform: translateX(50vw) translateY(0px); }
+  75% { transform: translateX(75vw) translateY(-4px); }
+  100% { transform: translateX(105vw) translateY(0px); }
+}
+
+@keyframes animeCardFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+.animate-walkAcross {
+  animation: walkAcross 18s linear infinite;
+}
+
+.animate-animeCardFloat {
+  animation: animeCardFloat 3s ease-in-out infinite;
+}
+
+@keyframes iconFloat {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-2.5px) rotate(3deg); }
+}
+
+@keyframes cornerShimmer {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.95; transform: scale(1.08); }
+}
+
+.animate-icon-float {
+  animation: iconFloat 2.8s ease-in-out infinite;
+}
+
+/* การ์ดทุกใบ: พื้นหลังมีมิติ หัวการ์ด/มุมการ์ดมีแสงไล่ระดับ + เส้นขอบคมชัด */
+.glass-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.75rem !important;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.97) 0%, rgba(241, 248, 255, 0.95) 55%, rgba(248, 250, 252, 0.96) 100%) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+  border: 1.5px solid rgba(186, 230, 253, 0.75) !important;
+  box-shadow:
+    0 10px 26px -6px rgba(14, 116, 144, 0.1),
+    0 4px 10px -2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.glass-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(14, 165, 233, 0.22), rgba(56, 189, 248, 0.12), rgba(129, 140, 248, 0.2)) top / 100% 3px no-repeat,
+    radial-gradient(circle at top right, rgba(56, 189, 248, 0.14), transparent 42%),
+    radial-gradient(circle at bottom left, rgba(165, 180, 252, 0.12), transparent 42%);
+  z-index: 0;
+}
+
+.glass-card::after {
+  content: "✦";
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  font-size: 13px;
+  line-height: 1;
+  color: rgba(14, 165, 233, 0.4);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.glass-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ปุ่มเมนูที่ชัดเจน มีขอบและมิติ ไม่ดูเหมือนข้อความธรรมดา */
+.ui-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 0.95rem;
+  border: 1.5px solid rgba(203, 213, 225, 0.9);
+  background: rgba(255, 255, 255, 0.95);
+  color: #1e293b;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: all 0.18s ease;
+}
+
+.ui-menu-btn:hover {
+  border-color: rgba(14, 165, 233, 0.65);
+  background: #f0f9ff;
+  color: #0369a1;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(14, 165, 233, 0.14);
+}
+
+.ui-menu-btn-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 0.95rem;
+  border: 1.5px solid rgba(14, 165, 233, 0.9);
+  background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 6px 16px rgba(2, 132, 199, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* นาฬิกาดิจิตอลกราฟิก (Digital LED Graphic Clock) */
+.digital-clock-box {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, rgba(30, 41, 59, 0.96) 50%, rgba(15, 23, 42, 0.94) 100%);
+  border: 2px solid rgba(125, 211, 252, 0.65);
+  box-shadow:
+    0 6px 18px rgba(14, 165, 233, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.45);
+}
+
+.digital-clock-box::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.04) 0px,
+    rgba(255, 255, 255, 0.04) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  pointer-events: none;
+}
+
+.digital-clock-digit {
+  font-family: var(--font-digital), ui-monospace, monospace;
+  color: #67e8f9;
+  text-shadow:
+    0 0 10px rgba(34, 211, 238, 0.85),
+    0 0 22px rgba(14, 165, 233, 0.55);
+  letter-spacing: 0.06em;
+}
+
+/* แอนิเมชันสั่น + แสงเตือนสะดุดตาสำหรับปุ่มและแบดจ์แจ้งเตือนทุกจุด */
+@keyframes alertShakeGlow {
+  0%, 72%, 100% {
+    transform: rotate(0deg) scale(1);
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.65);
+  }
+  76% {
+    transform: rotate(-7deg) scale(1.08);
+    box-shadow: 0 0 0 5px rgba(244, 63, 94, 0.28);
+  }
+  80% {
+    transform: rotate(7deg) scale(1.1);
+    box-shadow: 0 0 12px 3px rgba(244, 63, 94, 0.55);
+  }
+  84% {
+    transform: rotate(-5deg) scale(1.06);
+  }
+  88% {
+    transform: rotate(5deg) scale(1.04);
+  }
+  92% {
+    transform: rotate(0deg) scale(1);
+    box-shadow: 0 0 0 8px rgba(244, 63, 94, 0);
+  }
+}
+
+.alert-badge-pulse {
+  animation: alertShakeGlow 2.4s ease-in-out infinite;
+}
+
+.alert-btn-attention {
+  animation: alertShakeGlow 2.8s ease-in-out infinite;
+}
+
+/* ช่วยให้รายการยาวๆ เลื่อนได้ลื่นไหล */
+.perf-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 72px;
+}
