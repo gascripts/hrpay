@@ -1,470 +1,276 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import { Building2, Clock, MapPin, Save, CheckCircle2, Info, Calendar, CalendarOff, ShieldCheck } from "lucide-react";
-import { CompanySettings } from "@/types/hr";
-import LicenseManagementCard from "@/components/LicenseManagementCard";
-
-const DAYS_OF_WEEK = [
-  { id: 1, label: "จันทร์" },
-  { id: 2, label: "อังคาร" },
-  { id: 3, label: "พุธ" },
-  { id: 4, label: "พฤหัสบดี" },
-  { id: 5, label: "ศุกร์" },
-  { id: 6, label: "เสาร์" },
-  { id: 0, label: "อาทิตย์" },
-];
+import React, { useState, useEffect } from "react";
+import { Company, Employee } from "@/types/hr";
+import { Building2, Plus, Pencil, Trash2, CheckCircle2, X, Users } from "lucide-react";
+import { ModalPortal } from "./ModalPortal";
+import LicenseManagementCard from "./LicenseManagementCard";
 
 interface Props {
-  settings: CompanySettings;
+  companies: Company[];
+  employees: Employee[];
+  onNotify: (title: string, message: string, type?: "success" | "error" | "warning" | "info") => void;
   onRefresh: () => void;
-  companyId?: string;
 }
 
-export function CompanySettingsPanel({ settings, onRefresh, companyId }: Props) {
-  const [form, setForm] = useState({
-    company_name: settings?.company_name || "",
-    work_start: settings?.work_start || "08:00",
-    work_end: settings?.work_end || "17:00",
-    break_minutes: String(settings?.break_minutes ?? 60),
-    late_grace_minutes: String(settings?.late_grace_minutes ?? 5),
-    ot_multiplier: String(settings?.ot_multiplier ?? 1.5),
-    holiday_multiplier: String(settings?.holiday_multiplier ?? 2.0),
-    work_days: settings?.work_days || "1,2,3,4,5",
-    gps_lat: settings?.gps_lat !== null && settings?.gps_lat !== undefined ? String(settings.gps_lat) : "",
-    gps_lng: settings?.gps_lng !== null && settings?.gps_lng !== undefined ? String(settings.gps_lng) : "",
-    gps_radius_meters: String(settings?.gps_radius_meters ?? 500),
-    enforce_shift_window: settings?.enforce_shift_window ?? false,
-    shift_window_before_minutes: String(settings?.shift_window_before_minutes ?? 120),
-    shift_window_after_minutes: String(settings?.shift_window_after_minutes ?? 180),
-    block_holiday_checkin: settings?.block_holiday_checkin ?? false,
-  });
-
+export function CompanySettingsPanel({ companies, employees, onNotify, onRefresh }: Props) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Company | null>(null);
+  const [form, setForm] = useState({ name: "", taxId: "", address: "", phone: "", isActive: true });
   const [saving, setSaving] = useState(false);
-  const [savedToast, setSavedToast] = useState(false);
-  const [error, setError] = useState("");
-  const [resolvedCompanyId, setResolvedCompanyId] = useState<string>(companyId || "1");
+  const [selectedLicenseCompanyId, setSelectedLicenseCompanyId] = useState<string>(
+    companies?.[0]?.id ? String(companies[0].id) : "1"
+  );
 
   useEffect(() => {
-    if (companyId) {
-      setResolvedCompanyId(String(companyId));
-      return;
+    if (companies && companies.length > 0) {
+      const exists = companies.some((c) => String(c.id) === selectedLicenseCompanyId);
+      if (!exists) {
+        setSelectedLicenseCompanyId(String(companies[0].id));
+      }
     }
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("hrpay_company_id");
-      if (stored) setResolvedCompanyId(stored);
-    }
-  }, [companyId]);
+  }, [companies, selectedLicenseCompanyId]);
 
-  useEffect(() => {
-    if (!settings) return;
-    setForm({
-      company_name: settings.company_name || "",
-      work_start: settings.work_start || "08:00",
-      work_end: settings.work_end || "17:00",
-      break_minutes: String(settings.break_minutes ?? 60),
-      late_grace_minutes: String(settings.late_grace_minutes ?? 5),
-      ot_multiplier: String(settings.ot_multiplier ?? 1.5),
-      holiday_multiplier: String(settings.holiday_multiplier ?? 2.0),
-      work_days: settings.work_days || "1,2,3,4,5",
-      gps_lat: settings.gps_lat !== null && settings.gps_lat !== undefined ? String(settings.gps_lat) : "",
-      gps_lng: settings.gps_lng !== null && settings.gps_lng !== undefined ? String(settings.gps_lng) : "",
-      gps_radius_meters: String(settings.gps_radius_meters ?? 500),
-      enforce_shift_window: settings.enforce_shift_window ?? false,
-      shift_window_before_minutes: String(settings.shift_window_before_minutes ?? 120),
-      shift_window_after_minutes: String(settings.shift_window_after_minutes ?? 180),
-      block_holiday_checkin: settings.block_holiday_checkin ?? false,
-    });
-  }, [settings]);
-
-  const activeDays = form.work_days
-    .split(",")
-    .map((d) => Number(d.trim()))
-    .filter((n) => !Number.isNaN(n));
-
-  const toggleDay = (dayId: number) => {
-    const next = activeDays.includes(dayId)
-      ? activeDays.filter((d) => d !== dayId)
-      : [...activeDays, dayId];
-    setForm({ ...form, work_days: next.join(",") });
+  const openCreate = () => {
+    setEditing(null);
+    setForm({ name: "", taxId: "", address: "", phone: "", isActive: true });
+    setModalOpen(true);
   };
 
-  const handleGetCurrentGps = useCallback(() => {
-    if (!navigator.geolocation) {
-      setError("เบราว์เซอร์ไม่รองรับการดึงพิกัด GPS");
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setForm((prev) => ({
-          ...prev,
-          gps_lat: pos.coords.latitude.toFixed(6),
-          gps_lng: pos.coords.longitude.toFixed(6),
-        }));
-      },
-      () => setError("ไม่สามารถดึงพิกัดได้ กรุณาอนุญาตการเข้าถึงตำแหน่ง")
-    );
-  }, []);
+  const openEdit = (c: Company) => {
+    setEditing(c);
+    setForm({
+      name: c.name,
+      taxId: c.tax_id || "",
+      address: c.address || "",
+      phone: c.phone || "",
+      isActive: c.is_active !== false,
+    });
+    setModalOpen(true);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setError("");
     try {
-      const res = await fetch("/api/hr", {
+      const res = await fetch("/api/enterprise", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "update_settings",
+          action: "upsert_company",
+          id: editing?.id,
           ...form,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "บันทึกไม่สำเร็จ");
-      setSavedToast(true);
-      setTimeout(() => setSavedToast(false), 3000);
+      onNotify("สำเร็จ", editing ? "อัปเดตข้อมูลบริษัทเรียบร้อย" : "เพิ่มบริษัทในเครือเรียบร้อย", "success");
+      setModalOpen(false);
       onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+      onNotify("ผิดพลาด", err instanceof Error ? err.message : "เกิดข้อผิดพลาด", "error");
     } finally {
       setSaving(false);
     }
   };
 
+  const handleDelete = async (c: Company) => {
+    if (c.id === 1) {
+      onNotify("ไม่สามารถลบได้", "บริษัทหลักเริ่มต้นไม่สามารถลบได้", "warning");
+      return;
+    }
+    if (!confirm(`ยืนยันลบบริษัท "${c.name}" ?`)) return;
+    try {
+      const res = await fetch("/api/enterprise", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete_company", id: c.id }),
+      });
+      if (!res.ok) throw new Error("ลบไม่สำเร็จ");
+      onNotify("สำเร็จ", "ลบบริษัทเรียบร้อย", "success");
+      onRefresh();
+    } catch (err) {
+      onNotify("ผิดพลาด", err instanceof Error ? err.message : "เกิดข้อผิดพลาด", "error");
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <LicenseManagementCard companyId={resolvedCompanyId} />
+      {/* License & Quota Management Card */}
+      <div className="space-y-2">
+        {companies.length > 1 && (
+          <div className="flex items-center justify-end gap-2">
+            <label className="text-xs font-semibold text-slate-600">ดูสถานะ License ของบริษัท:</label>
+            <select
+              value={selectedLicenseCompanyId}
+              onChange={(e) => setSelectedLicenseCompanyId(e.target.value)}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800"
+            >
+              {companies.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <LicenseManagementCard companyId={selectedLicenseCompanyId} />
+      </div>
 
-      <form onSubmit={handleSave} className="space-y-6">
-      {/* Header Banner */}
-      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
             <Building2 className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">ตั้งค่าบริษัทและกฎเวลาทำงาน</h2>
-            <p className="text-xs text-slate-500">
-              กำหนดเวลาเข้า-ออกงาน วันทำงานปกติ อัตราค่าล่วงเวลา (OT) และพิกัด GPS
-            </p>
+            <h3 className="text-base font-extrabold text-slate-900">จัดการหลายบริษัท (Multi-Company)</h3>
+            <p className="text-xs text-slate-500">รองรับบริษัทในเครือหลายนิติบุคคล แยกเลขประจำตัวผู้เสียภาษีและโครงสร้างพนักงาน</p>
           </div>
         </div>
-        {savedToast && (
-          <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2 rounded-xl text-xs font-bold">
-            <CheckCircle2 className="w-4 h-4" />
-            บันทึกการตั้งค่าเรียบร้อยแล้ว
-          </div>
-        )}
-      </div>
-
-      {error && (
-        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
-          {error}
-        </div>
-      )}
-
-      {/* Company Info */}
-      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
-        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <Building2 className="w-4 h-4 text-indigo-600" />
-          ข้อมูลองค์กร
-        </h3>
-        <div>
-          <label className="text-xs font-semibold text-slate-600">ชื่อบริษัท / องค์กร</label>
-          <input
-            type="text"
-            required
-            value={form.company_name}
-            onChange={(e) => setForm({ ...form, company_name: e.target.value })}
-            className="w-full mt-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
-          />
-        </div>
-      </div>
-
-      {/* Working Hours & Rules */}
-      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-5">
-        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <Clock className="w-4 h-4 text-indigo-600" />
-          เวลาทำงานมาตรฐาน และอัตราค่าล่วงเวลา (OT)
-        </h3>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div>
-            <label className="text-xs font-semibold text-slate-600">เวลาเข้างานปกติ</label>
-            <input
-              type="time"
-              required
-              value={form.work_start}
-              onChange={(e) => setForm({ ...form, work_start: e.target.value })}
-              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:border-indigo-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-600">เวลาเลิกงานปกติ</label>
-            <input
-              type="time"
-              required
-              value={form.work_end}
-              onChange={(e) => setForm({ ...form, work_end: e.target.value })}
-              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:border-indigo-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-600">เวลาพักกลางวัน (นาที)</label>
-            <input
-              type="number"
-              min="0"
-              max="180"
-              value={form.break_minutes}
-              onChange={(e) => setForm({ ...form, break_minutes: e.target.value })}
-              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-600">ผ่อนผันสายได้ (นาที)</label>
-            <input
-              type="number"
-              min="0"
-              max="60"
-              value={form.late_grace_minutes}
-              onChange={(e) => setForm({ ...form, late_grace_minutes: e.target.value })}
-              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-600">ตัวคูณ OT วันปกติ (เท่า)</label>
-            <input
-              type="number"
-              step="0.1"
-              min="1"
-              max="5"
-              value={form.ot_multiplier}
-              onChange={(e) => setForm({ ...form, ot_multiplier: e.target.value })}
-              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-600">ตัวคูณทำงานวันหยุด (เท่า)</label>
-            <input
-              type="number"
-              step="0.1"
-              min="1"
-              max="5"
-              value={form.holiday_multiplier}
-              onChange={(e) => setForm({ ...form, holiday_multiplier: e.target.value })}
-              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Working Days */}
-        <div>
-          <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5 mb-2">
-            <Calendar className="w-3.5 h-3.5 text-indigo-600" />
-            วันทำงานปกติประจำสัปดาห์ (วันที่ไม่เลือกจะถือเป็นวันหยุดประจำสัปดาห์)
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {DAYS_OF_WEEK.map((day) => {
-              const active = activeDays.includes(day.id);
-              return (
-                <button
-                  key={day.id}
-                  type="button"
-                  onClick={() => toggleDay(day.id)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
-                    active
-                      ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
-                  }`}
-                >
-                  {day.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Attendance Access & Holiday Restrictions */}
-      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-5">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-indigo-600" />
-            กฎการจำกัดสิทธิ์เข้า-ออกงานและวันหยุด
-          </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            ควบคุมการลงเวลาให้ตรงตามช่วงเวลาเข้า-ออกงาน และป้องกันการลงเวลาในวันหยุด (หากพนักงานมีคำขอ OT ที่อนุมัติแล้ว ระบบจะอนุญาตให้ลงเวลาได้)
-          </p>
-        </div>
-
-        {/* Rule 1: Enforce Shift Window */}
-        <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/60 space-y-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-0.5">
-              <div className="text-sm font-bold text-slate-900">
-                จำกัดการลงเวลาตามช่วงเวลาเข้า-ออกงาน
-              </div>
-              <p className="text-xs text-slate-500">
-                อนุญาตให้กดเข้า-ออกงานได้เฉพาะในช่วงเวลาที่กำหนดเทียบกับกะทำงาน ({form.work_start} - {form.work_end}) ของแต่ละคน
-              </p>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
-              <input
-                type="checkbox"
-                checked={form.enforce_shift_window}
-                onChange={(e) => setForm({ ...form, enforce_shift_window: e.target.checked })}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-            </label>
-          </div>
-
-          {form.enforce_shift_window && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-200/80">
-              <div>
-                <label className="text-xs font-semibold text-slate-700">
-                  เปิดให้ลงเวลาเข้างานล่วงหน้าได้ (นาที)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="720"
-                  step="15"
-                  value={form.shift_window_before_minutes}
-                  onChange={(e) => setForm({ ...form, shift_window_before_minutes: e.target.value })}
-                  className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:border-indigo-500 outline-none"
-                />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  เช่น 120 นาที = กะ 08:00 น. จะเริ่มลงเวลาได้ตั้งแต่ 06:00 น.
-                </p>
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-700">
-                  เปิดให้ลงเวลาออกงานหลังเลิกงานได้สูงสุด (นาที)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="720"
-                  step="15"
-                  value={form.shift_window_after_minutes}
-                  onChange={(e) => setForm({ ...form, shift_window_after_minutes: e.target.value })}
-                  className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:border-indigo-500 outline-none"
-                />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  เช่น 180 นาที = เลิกงาน 17:00 น. จะลงเวลาออกได้ถึง 20:00 น.
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Rule 2: Block Holiday Check-in */}
-        <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/60 flex items-start justify-between gap-4">
-          <div className="space-y-0.5">
-            <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-              <CalendarOff className="w-4 h-4 text-rose-500" />
-              ไม่อนุญาตให้ลงเวลาในวันหยุด (วันหยุดประจำสัปดาห์ / วันหยุดบริษัท / วันหยุดประจำตัว)
-            </div>
-            <p className="text-xs text-slate-500">
-              หากตรงกับวันหยุดประจำสัปดาห์ของพนักงาน วันหยุดนักขัตฤกษ์บริษัท หรือวันหยุดส่วนตัว ระบบจะไม่อนุญาตให้ลงเวลา (ยกเว้นมีคำขอทำ OT ในวันนั้นที่ได้รับการอนุมัติแล้ว)
-            </p>
-          </div>
-          <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
-            <input
-              type="checkbox"
-              checked={form.block_holiday_checkin}
-              onChange={(e) => setForm({ ...form, block_holiday_checkin: e.target.checked })}
-              className="sr-only peer"
-            />
-            <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-600"></div>
-          </label>
-        </div>
-      </div>
-
-      {/* GPS Geofencing */}
-      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-sm p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-emerald-600" />
-              กำหนดจุดเช็กอิน GPS (Geofencing)
-            </h3>
-            <p className="text-xs text-slate-500">
-              หากเว้นว่างพิกัด ระบบจะอนุญาตให้เช็กอินจากทุกสถานที่
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleGetCurrentGps}
-            className="text-xs font-bold px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition"
-          >
-            ใช้พิกัดตำแหน่งปัจจุบันของฉัน
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label className="text-xs font-semibold text-slate-600">Latitude (ละติจูด)</label>
-            <input
-              type="text"
-              placeholder="เช่น 13.756331"
-              value={form.gps_lat}
-              onChange={(e) => setForm({ ...form, gps_lat: e.target.value })}
-              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:border-indigo-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-600">Longitude (ลองจิจูด)</label>
-            <input
-              type="text"
-              placeholder="เช่น 100.501762"
-              value={form.gps_lng}
-              onChange={(e) => setForm({ ...form, gps_lng: e.target.value })}
-              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:border-indigo-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-600">รัศมีที่อนุญาต (เมตร)</label>
-            <input
-              type="number"
-              min="10"
-              max="10000"
-              value={form.gps_radius_meters}
-              onChange={(e) => setForm({ ...form, gps_radius_meters: e.target.value })}
-              className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:border-indigo-500 outline-none"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-start gap-2 text-[11px] text-slate-500 bg-slate-50 p-3 rounded-xl">
-          <Info className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
-          <span>
-            ระบบคำนวณเงินเดือนอัตโนมัติตามชั่วโมงทำงานจริง: (เงินเดือนฐาน ÷ 30 ÷ ชั่วโมงทำงานสุทธิต่อวัน)
-            พร้อมคำนวณเบี้ยขยัน โบนัส และรายการหักภาษี/ประกันสังคมในเมนู &ldquo;คำนวณเงินเดือน&rdquo;
-          </span>
-        </div>
-      </div>
-
-      {/* Submit */}
-      <div className="flex justify-end">
         <button
-          type="submit"
-          disabled={saving}
-          className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold text-sm px-6 py-3 rounded-2xl shadow-sm transition cursor-pointer"
+          onClick={openCreate}
+          className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
         >
-          <Save className="w-4 h-4" />
-          {saving ? "กำลังบันทึก..." : "บันทึกการตั้งค่าทั้งหมด"}
+          <Plus className="w-4 h-4" /> เพิ่มบริษัทในเครือ
         </button>
       </div>
-      </form>
+
+      {/* List */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {companies.map((c) => {
+          const empCount = employees.filter((e) => (e.company_id || 1) === c.id).length;
+          return (
+            <div key={c.id} className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm flex flex-col justify-between gap-4">
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-extrabold text-sm">
+                      #{c.id}
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-slate-900 text-sm">{c.name}</h4>
+                      <span className="text-[11px] font-mono text-slate-400">TAX ID: {c.tax_id || "-"}</span>
+                    </div>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${c.is_active !== false ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                    <CheckCircle2 className="w-3 h-3" /> {c.is_active !== false ? "ใช้งาน" : "ปิดใช้งาน"}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-3 line-clamp-2">{c.address || "ยังไม่ระบุที่อยู่"}</p>
+                {c.phone && <p className="text-xs text-slate-400 mt-1">โทร: {c.phone}</p>}
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-xs font-bold text-indigo-600 flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5" /> พนักงาน {empCount} คน
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => openEdit(c)}
+                    className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-indigo-600 transition cursor-pointer"
+                    title="แก้ไข"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  {c.id !== 1 && (
+                    <button
+                      onClick={() => handleDelete(c)}
+                      className="p-2 rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                      title="ลบ"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modal */}
+      {modalOpen && (
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <form onSubmit={handleSave} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-slate-900">
+                  {editing ? "แก้ไขข้อมูลบริษัท" : "เพิ่มบริษัทในเครือ"}
+                </h3>
+                <button type="button" onClick={() => setModalOpen(false)} className="p-1.5 rounded-xl hover:bg-slate-100">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600">ชื่อบริษัท / นิติบุคคล *</label>
+                <input
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900"
+                  placeholder="เช่น บริษัท เอ็นเตอร์ไพรส์ จำกัด"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-600">เลขประจำตัวผู้เสียภาษี</label>
+                  <input
+                    value={form.taxId}
+                    onChange={(e) => setForm({ ...form, taxId: e.target.value })}
+                    className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900"
+                    placeholder="010556XXXXXXX"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600">เบอร์โทรศัพท์</label>
+                  <input
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900"
+                    placeholder="02-XXX-XXXX"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600">ที่อยู่บริษัท</label>
+                <textarea
+                  rows={2}
+                  value={form.address}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                  className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.isActive}
+                  onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+                  className="rounded"
+                />
+                เปิดใช้งานบริษัทนี้
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-xl border text-xs font-bold">
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {saving ? "กำลังบันทึก..." : "บันทึก"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </ModalPortal>
+      )}
     </div>
   );
 }
